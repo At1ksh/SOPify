@@ -4,11 +4,46 @@ import json
 import subprocess 
 import os 
 from pathlib import Path 
+import gc 
+import ssl
 
+ssl._create_default_https_context = ssl._create_unverified_context
 
 BASE_DIR = Path(__file__).resolve().parent
 PARENT_DIR = BASE_DIR.parent
+REGISTRY_PATH = PARENT_DIR/"File_IDs"/"file_registry.json"
 
+def get_file_selection():
+    with open(REGISTRY_PATH,"r") as f:
+        registry = json.load(f)
+
+    print("\n--- Available files ---" )
+    for fid, fname in registry.items():
+        print(f"[{fid}]:{fname}")
+
+    choice = input("\n Enter file number:").strip()
+    
+    if choice not in registry:
+        print("Invalid ID")
+        exit()
+    
+    name = registry[choice]
+    
+    input_folder = PARENT_DIR/"Input_Videos"
+    possible_extensions = ["mp4","mov"]
+
+    found_ext = None 
+    for ext in possible_extensions:
+        if(input_folder/f"{name}.{ext}").exists():
+            found_ext = ext
+            break 
+
+    if not found_ext:
+        print("File does not exist")
+        exit() 
+
+    return name, found_ext
+NAME, FORMAT_TYPE = get_file_selection()
 
 AUDIO_FOLDER = PARENT_DIR / "extracted_audio"
 AUDIO_FOLDER.mkdir(parents=True, exist_ok=True)
@@ -17,16 +52,16 @@ JSON_FOLDER = PARENT_DIR / "json_output"
 JSON_FOLDER.mkdir(parents=True, exist_ok=True)
 
 
-VIDEO_PATH = str(PARENT_DIR / "Input_Videos" / "Marathi_Jenga_blocks.mp4")
-AUDIO_PATH = str(AUDIO_FOLDER / "extracted_audio.wav")
-OUTPUT_JSON = str(JSON_FOLDER / "output.json")
+VIDEO_PATH = str(PARENT_DIR / "Input_Videos" / f"{NAME}.{FORMAT_TYPE}")
+AUDIO_PATH = str(AUDIO_FOLDER / f"{NAME}_extracted_audio.wav")
+OUTPUT_JSON = str(JSON_FOLDER / f"{NAME}_whisper_output.json")
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 print(f"Using {DEVICE}")
 
 BATCH_SIZE = 16
 MODEL_NAME = "medium"
-
+MODEL_PATH = str(PARENT_DIR/"models"/"whisper-medium")
 def extract_audio(video_path, audio_path):
     command = [
         "ffmpeg",
@@ -62,8 +97,9 @@ def extract_audio(video_path, audio_path):
 #     result_aligned["language"] = detected_language
 #     return result_aligned
 
-def transcribe_with_whisperx(audio_path, task="transcribe"):
-    model = whisperx.load_model(MODEL_NAME, device=DEVICE)
+def transcribe_with_whisperx(model, audio_path, task="transcribe"):
+    #model = whisperx.load_model(MODEL_NAME, device=DEVICE)
+    #model = whisperx.load_model(MODEL_PATH, device = DEVICE)
     audio = whisperx.load_audio(audio_path)
     result = model.transcribe(audio, batch_size=BATCH_SIZE, task=task)
     
@@ -112,6 +148,11 @@ def main():
         raise FileNotFoundError(f"Video file not found at {VIDEO_PATH}. Check your 'Input_Videos' folder!")
 
     # 2. Extract the audio (This creates the file)
+    print("loading whisper model")
+    shared_model = whisperx.load_model("medium", device=DEVICE)
+    print("Model loaded successfully")
+
+
     print(f"Extracting audio from: {os.path.basename(VIDEO_PATH)}...")
     extract_audio(VIDEO_PATH, AUDIO_PATH)
     
@@ -120,10 +161,14 @@ def main():
         raise RuntimeError("FFmpeg failed to create the audio file.")
 
     print("Running native transcription...")
-    native_result = transcribe_with_whisperx(AUDIO_PATH, task="transcribe") 
+    native_result = transcribe_with_whisperx(shared_model, AUDIO_PATH, task="transcribe") 
+
+    print("GPU CLEANUP")
+    gc.collect()
+    torch.cuda.empty_cache()
     
     print("Running English transcription...")
-    english_result = transcribe_with_whisperx(AUDIO_PATH, task="translate") 
+    english_result = transcribe_with_whisperx(shared_model, AUDIO_PATH, task="translate") 
     
     print("Building output JSON...")
     output_json = build_output_json(native_result, english_result, VIDEO_PATH)  

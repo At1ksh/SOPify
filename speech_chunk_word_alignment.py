@@ -6,14 +6,32 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 PARENT_DIR = BASE_DIR.parent 
+REGISTRY_PATH = PARENT_DIR/"File_IDs"/"file_registry.json"
+def get_file_selection():
+    with open(REGISTRY_PATH,"r") as f:
+        registry = json.load(f)
 
-INPUT_JSON_PATH = PARENT_DIR/"json_output"/"output.json"
-SILERO_JSON_PATH = PARENT_DIR/"silero_output"/"extracted_silero.json"
+    print("\n--- Available files ---" )
+    for fid, fname in registry.items():
+        print(f"[{fid}]:{fname}")
+
+    choice = input("\n Enter file number:").strip()
+    
+    if choice not in registry:
+        print("Invalid ID")
+        exit()
+    
+    return registry[choice]
+
+NAME = get_file_selection()
+
+INPUT_JSON_PATH = PARENT_DIR/"json_output"/f"{NAME}_whisper_output.json"
+SILERO_JSON_PATH = PARENT_DIR/"silero_output"/f"{NAME}_extracted_silero.json"
 
 OUTPUT_DIR = PARENT_DIR/"timestamp_alignment"
 OUTPUT_DIR.mkdir(exist_ok=True)
 
-OUTPUT_JSON_PATH = OUTPUT_DIR/"aligned_timestamps.json"
+OUTPUT_JSON_PATH = OUTPUT_DIR/f"{NAME}_aligned_timestamps.json"
 
 def load_json(path):
     with open(path, "r", encoding = "utf-8")as f:
@@ -93,7 +111,7 @@ def distribute_words_over_chunks(words, speech_chunks):
     while word_index < total_words:
         last_chunk = speech_chunks[-1]
         aligned_words.append({
-            "word":[word_index],
+            "word":words[word_index],
             "start":round(last_chunk["end"] - 0.5,3),
             "end":round(last_chunk["end"],3)
         })

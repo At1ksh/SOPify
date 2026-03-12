@@ -1,7 +1,11 @@
+#DIDNT REALLY LIKE THE RESULTS FROM THIS MODEL, heavy hallucination 
+
+
 import json 
 import os 
 import torch 
 from llama_cpp import Llama
+
 
 base_dir = os.path.dirname(os.path.abspath(__file__))
 parent_dir = os.path.dirname(base_dir)
